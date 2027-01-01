@@ -1,4 +1,6 @@
-# tts-core
+# tts-core — reusable Python core for Russian TTS pipelines
+
+**English** | [Русский](README.ru.md)
 
 [![CI](https://github.com/andrei-punko/tts-core/actions/workflows/ci.yml/badge.svg)](https://github.com/andrei-punko/tts-core/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
