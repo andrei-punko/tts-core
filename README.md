@@ -1,5 +1,8 @@
 # tts-core
 
+[![CI](https://github.com/andrei-punko/tts-core/actions/workflows/ci.yml/badge.svg)](https://github.com/andrei-punko/tts-core/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Reusable Python core for Russian TTS pipelines:
 
 - text normalization and pronunciation dictionary (`tts_core.text`);
