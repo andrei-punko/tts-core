@@ -1,0 +1,214 @@
+"""Silero-specific text normalization, stress overrides and sentence chunking (stdlib only)."""
+from __future__ import annotations
+
+import re
+
+from ..guard import fix_nebukvennykh_stress
+from .numbers import cardinal, dative, genitive, genitive_after_iz, prepositional
+
+# «уже» is a homograph (у́же = narrower, уже́ = already). In this narration it is always the adverb уже́,
+# while the accentor sometimes suggests "+уже". Normalize the marked word before synthesis.
+UZHE_RE = re.compile(r"(?<![А-Яа-яЁё])\+?[уУ]\+?[жЖ]\+?[еЕ](?![А-Яа-яЁё])")
+# Pronunciation-normalized roots (see ttsPronounce in src/voice/tts.ts): «тэсты» with stress on э,
+# «индекс» → phonetic «индэкс» with stress on first syllable: +индэкс / +Индэкс.
+TEST_ROOT_RE = re.compile(r"(?<![А-Яа-яЁё])\+?[тТ]\+?[эЭ]\+?[сС]\+?[тТ]\+?")
+INDEX_ROOT_RE = re.compile(r"(?<![А-Яа-яЁё])\+?[иИ]\+?[нН]\+?[дД]\+?[эЭеЕ]\+?[кК]\+?[сС]")
+# Fused «хэштаблица» (from ttsPronounce removing the hyphen): accentor wrongly stresses «а» after т;
+# force stress on «и» and keep the word fused: хэштабл+ица / Хэштабл+ица.
+HASH_TABLE_RE = re.compile(
+    r"(?<![А-Яа-яЁё])\+?[хХ]\+?[эЭ]\+?[шШ]\+?[тТ]\+?[аА]\+?[бБ]\+?[лЛ]\+?[иИ]\+?[цЦ](?:\+?[а-яА-ЯЁё]){0,3}(?![А-Яа-яЁё])"
+)
+# Task title transliteration «Айланд Периметер» (stress on А and И) and difficulty «Изи» (stress on И).
+ISLAND_RE = re.compile(
+    r"(?<![А-Яа-яЁё])\+?[аА]\+?[йЙ]\+?[лЛ]\+?[аА]\+?[нН]\+?[дД](?![А-Яа-яЁё])"
+)
+PERIMETER_RE = re.compile(
+    r"(?<![А-Яа-яЁё])\+?[пП]\+?[еЕ]\+?[рР]\+?[иИ]\+?[мМ]\+?[еЕ]\+?[тТ]\+?[еЕ]\+?[рР](?![А-Яа-яЁё])"
+)
+IZI_RE = re.compile(r"(?<![А-Яа-яЁё])\+?[иИ]\+?[зЗ]\+?[иИ](?![А-Яа-яЁё])")
+# Task title «Мув зИроус» (stress on И) and «все нули» (stress on е, not «всё»).
+ZIROUS_RE = re.compile(r"(?<![А-Яа-яЁё])\+?[зЗ]\+?[иИ]\+?[рР]\+?[оО]\+?[уУ]\+?[сС](?![А-Яа-яЁё])")
+VSE_NULI_RE = re.compile(
+    r"(?<![А-Яа-яЁё])\+?[вВ]\+?[сС]\+?[еЕ]\+?\s+[нН]\+?[уУ]\+?[лЛ]\+?[иИ](?![А-Яа-яЁё])"
+)
+
+
+def fix_overrides(marked: str) -> str:
+    def repl(m: re.Match[str]) -> str:
+        word = m.group(0).lstrip("+")
+        return "Уж+е" if word[:1].isupper() else "уж+е"
+
+    s = UZHE_RE.sub(repl, marked)
+    s = TEST_ROOT_RE.sub(lambda m: "Т+эст" if m.group(0).lstrip("+")[:1].isupper() else "т+эст", s)
+    s = INDEX_ROOT_RE.sub(lambda m: "+Индэкс" if m.group(0).lstrip("+")[:1].isupper() else "+индэкс", s)
+    s = ISLAND_RE.sub(lambda m: "+Айланд" if m.group(0).lstrip("+")[:1].isupper() else "+айланд", s)
+    s = PERIMETER_RE.sub(lambda m: "Пер+иметер" if m.group(0).lstrip("+")[:1].isupper() else "пер+иметер", s)
+    s = IZI_RE.sub(lambda m: "+Изи" if m.group(0).lstrip("+")[:1].isupper() else "+изи", s)
+    s = ZIROUS_RE.sub(lambda m: "З+ироус" if m.group(0).lstrip("+")[:1].isupper() else "з+ироус", s)
+    s = VSE_NULI_RE.sub(lambda m: "Вс+е нул+и" if m.group(0).lstrip("+")[:1].isupper() else "вс+е нул+и", s)
+
+    def hash_table_repl(m: re.Match[str]) -> str:
+        word = m.group(0).replace("+", "")
+        return ("Х" if word[:1].isupper() else "х") + "эштабл+иц" + word[9:]
+
+    s = HASH_TABLE_RE.sub(hash_table_repl, s)
+    s = fix_nebukvennykh_stress(s)
+    return s
+
+
+# ---------- normalization for Silero v5: it drops bare digits and mangles Latin words ----------
+
+LATIN_MAP = [
+    (r"исключение\s+IllegalArgumentException", "исключение о недопустимом аргументе"),
+    (r"IllegalArgumentException", "исключение о недопустимом аргументе"),
+    (r"Two Sum", "Ту Сам"),
+    (r"Contains Duplicate", "Контэйнс Дюпликэйт"),
+    (r"\bcontainsDuplicate\b", "контэйнс дюпликэйт"),
+    (r"Majority Element", "Маджорити Элемент"),
+    (r"\bMajority\b", "Маджорити"),
+    (r"\bfollow up\b", "фоллоу ап"),
+    (r"\bcandidate\b", "кандидат"),
+    (r"\bcount\b", "каунт"),
+    (r"\boccurrences\b", "окёрэнсис"),
+    (r"Remove Duplicates from Sorted Array", "Римув Дюпликэйтс фром Сортид Эррэй"),
+    (r"\bslow\b", "слоу"),
+    (r"\bfast\b", "фаст"),
+    (r"Move Zeroes", "Мув зИроус"),
+    (r"\bwrite\b", "райт"),
+    (r"\bMaven\b", "Мэйвен"),
+    (r"Search Insert Position", "Сёрч Инсёрт Позишн"),
+    (r"\bsearchInsert\b", "сёрч инсёрт"),
+    (r"Single Number", "Сингл Намбэр"),
+    (r"\bsingleNumber\b", "сингл намбэр"),
+    (r"\bresult\b", "результат"),
+    (r"\bSolution\b", "сол+юшн"),
+    (r"\bint\b", "инт"),
+    (r"\bnum\b", "нам"),
+    (r"Max Consecutive Ones", "Макс Консекьютив Уанс"),
+    (r"\bcurrent\b", "каррент"),
+    (r"\bbest\b", "бэст"),
+    (r"\beach\b", "ич"),
+    (r"Best Time to Buy and Sell Stock", "Бэст Тайм ту Бай энд Сэлл Сток"),
+    (r"\bmaxProfit\b", "макс профит"),
+    (r"\bminPrice\b", "мин прайс"),
+    (r"Valid Palindrome", "Вэлид Палиндроум"),
+    (r"\bisPalindrome\b", "из палиндроум"),
+    (r"A man, a plan, a canal: Panama", "Э мэн, э плэн, э кэнал: Пэнамэ"),
+    (r"\bamanaplanacanalpanama\b", "э мэн э плэн э кэнал пэнамэ"),
+    (r"\brace a car\b", "рэйс э кар"),
+    (r"\braceacar\b", "рэйсэкар"),
+    (r"\bA1b2b1a\b", "а один би два би один а"),
+    (r"Binary Search", "Байнари Сёч"),
+    (r"Valid Parentheses", "Вэлид Пэрэнтэсис"),
+    (r"\bisValid\b", "из валид"),
+    (r"\bArrayDeque\b", "эррэй дэк"),
+    (r"UnsupportedOperationException", "исключение о неподдерживаемой операции"),
+    (r"Longest Substring Without Repeating Characters", "Лонгэст Сабстринг Уизаут Рипитинг Кэрэктерс"),
+    (r"Median of Two Sorted Arrays", "Мидиан ов Ту Сортид Эррэйс"),
+    (r"Longest Palindromic Substring", "Лонгэст Палиндромик Сабстринг"),
+    (r"Add Two Numbers", "Эдд Ту Намбэрс"),
+    (r"Zigzag Conversion", "Зигзаг Конвёршн"),
+    (r"Island Perimeter", "Айланд Периметер"),
+    (r"\bislandPerimeter\b", "айланд периметер"),
+    (r"\bsearch\b", "сёрч"),
+    (r"\bleft\b", "лефт"),
+    (r"\bright\b", "райт"),
+    (r"\bmid\b", "мид"),
+    (r"\bboolean\b", "булиан"),
+    (r"\bnull\b", "нал"),
+    (r"LeetCode", "Литкод"),
+    (r"\bEasy\b", "Изи"),
+    (r"\bMedium\b", "Медиум"),
+    (r"\bHard\b", "Хард"),
+    (r"\bTDD\b", "ти ди ди"),
+    (r"\btwoSum\b", "ту сам"),
+    (r"\bnums\b", "намс"),
+    (r"\bfor-each\b", "фор-ич"),
+    (r"\bHashSet\b", "хэш-сэт"),
+    (r"\bSet\b", "сэт"),
+    (r"\badd\b", "эдд"),
+    (r"\bfalse\b", "фолс"),
+    (r"\btrue\b", "тру"),
+    (r"\bHashMap\b", "хэш-мапу"),
+    (r"\bMap\b", "мапу"),
+    (r"\bseen\b", "син"),
+    (r"\bfor\b", "фор"),
+    (r"\bJava\b", "Джава"),
+    (r"(?<![A-Za-z])i(?![A-Za-z])", "ай"),
+    (r"(?<![A-Za-z])j(?![A-Za-z])", "джей"),
+    (r"(?<![A-Za-z])n(?![A-Za-z])", "эн"),
+    (r"(?<![A-Za-z])r(?![A-Za-z])", "эр"),
+    (r"(?<![A-Za-z])e(?![A-Za-z])", "е"),
+    (r"(?<![A-Za-z])a(?![A-Za-z])", "а"),
+    (r"(?<![A-Za-z])c(?![A-Za-z])", "цэ"),
+    (r"(?<![A-Za-z])b(?![A-Za-z])", "бэ"),
+]
+
+
+def normalize_for_silero(text: str) -> str:
+    s = text
+    for pat, rep in LATIN_MAP:
+        s = re.sub(pat, rep, s)
+    # Fuse «хэш-таблица» so HASH_TABLE_RE in fix_overrides forces хэштабл+ица.
+    s = re.sub(r"([хХ])эш\s*-\s*(таблиц)", r"\1эш\2", s)
+    # «стек» and its declensions: hard т + stress on э (стэк, стэка, стэком, ...)
+    s = re.sub(r"(?<![А-Яа-яЁё])([сС])тек(а|у|ом|е|и|ов|ам|ами|ах)?(?![А-Яа-яЁё])", r"\1тэк\2", s)
+    # «тест*» / «индекс» phonetic hard-consonant respellings (now Silero-specific; TS common layer keeps normal spelling)
+    s = re.sub(r"(?<![А-Яа-яЁё])([тТ])ест", r"\1эст", s)
+    s = re.sub(r"(?<![А-Яа-яЁё])([иИ])ндекс", r"\1ндэкс", s)
+    # phrase-level grammar first
+    s = re.sub(r"\bиз\s+(\d+)\s+(элементов|чисел|значений)\b", lambda m: f"из {genitive_after_iz(int(m.group(1)))} {m.group(2)}", s)
+    s = re.sub(r"\bоколо\s+(\d+)", lambda m: "около " + genitive(int(m.group(1))), s)
+    s = re.sub(r"\bравен\s+(\d+)", lambda m: "равен " + dative(int(m.group(1))), s)
+    s = re.sub(r"\bравно\s+(\d+)", lambda m: "равно " + dative(int(m.group(1))), s)
+    s = re.sub(
+        r"(?<![А-Яа-яЁё])(на|в|во|при|о|об|обо)\s+(\d+)\s+([А-Яа-яЁё-]+)",
+        lambda m: f"{m.group(1)} {prepositional(int(m.group(2)))} {m.group(3)}"
+        if re.search(r"(?:ах|ях|е|ии)$", m.group(3), re.IGNORECASE)
+        else m.group(0),
+        s,
+    )
+    # remaining numbers: nominative cardinal (lists, indices, counts)
+    s = re.sub(r"\d+", lambda m: cardinal(int(m.group(0))), s)
+    return s
+
+
+SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+")
+PHRASE_SPLIT_RE = re.compile(r"(?<=[,;:])\s+")
+MAX_TTS_CHUNK_CHARS = 110
+CHUNK_GAP_MS = 55
+
+
+def split_for_tts(text: str) -> list[str]:
+    """Split long narration into sentence-sized chunks.
+
+    Silero v5 can drop the first sentence of a long reply, so each chunk is synthesized separately and
+    the resulting waveforms are concatenated with a short natural pause.
+    """
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        return [text]
+    chunks: list[str] = []
+    cur = ""
+    for sentence in (s for s in SENTENCE_SPLIT_RE.split(text) if s.strip()):
+        pieces = [sentence]
+        if len(sentence) > MAX_TTS_CHUNK_CHARS:
+            pieces = []
+            buf = ""
+            for phrase in PHRASE_SPLIT_RE.split(sentence):
+                if buf and len(buf) + 1 + len(phrase) > MAX_TTS_CHUNK_CHARS:
+                    pieces.append(buf)
+                    buf = phrase
+                else:
+                    buf = f"{buf} {phrase}".strip()
+            if buf:
+                pieces.append(buf)
+        for piece in pieces:
+            if cur and len(cur) + 1 + len(piece) > MAX_TTS_CHUNK_CHARS:
+                chunks.append(cur)
+                cur = piece
+            else:
+                cur = f"{cur} {piece}".strip()
+    if cur:
+        chunks.append(cur)
+    return chunks or [text]

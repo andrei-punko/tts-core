@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tts-core"
+version = "0.1.0"
+description = "Text normalization, pronunciation dictionary, boundary guard and TTS/alignment engines"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Andrei Punko" }]
+dependencies = []
+
+[project.optional-dependencies]
+qwen = ["soundfile>=0.14", "qwen-tts>=0.1.1"]
+silero = ["numpy>=2", "soundfile>=0.14", "torch>=2.0", "silero>=0.5.5", "silero-stress>=1.5"]
+align = ["numpy>=2", "faster-whisper>=1.2"]
+clean = ["numpy>=2", "soundfile>=0.14"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W"]
