@@ -23,4 +23,19 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install ruff==0.15.20
       - run: python -m ruff check src tests
+      - name: Install package from source
+        run: python -m pip install .
+      - run: python -m pip check
+      - name: Verify installed package outside the source tree
+        working-directory: ${{ runner.temp }}
+        run: >-
+          python -c "import importlib;
+          [importlib.import_module(m) for m in (
+          'tts_core', 'tts_core.common', 'tts_core.guard',
+          'tts_core.text.normalize', 'tts_core.text.numbers',
+          'tts_core.text.pronunciation', 'tts_core.text.silero',
+          'tts_core.engines.alignment', 'tts_core.engines.clean',
+          'tts_core.engines.qwen', 'tts_core.engines.silero')];
+          from tts_core.text.normalize import normalize_text_for_tts;
+          assert normalize_text_for_tts('1') != '1'"
       - run: python -m unittest discover -s tests -p "test*.py"
